@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "727450817440",
+    "project_id": "falco-c3260",
+    "storage_bucket": "falco-c3260.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:727450817440:android:524a9865756054ab864ac5",
+        "android_client_info": {
+          "package_name": "com.aistudio.flcotournament.rkpzvn"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDKHTzEXxS-HtUBDCgmPrg-F-KcfRUghsg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
