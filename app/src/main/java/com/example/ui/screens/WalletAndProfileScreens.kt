@@ -34,6 +34,8 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -626,6 +628,8 @@ private fun WithdrawDialog(
 fun ProfileScreen(
     user: UserEntity,
     isAdminCandidate: Boolean = false,
+    notificationsEnabled: Boolean = false,
+    onConfigureNotifications: () -> Unit = {},
     onOpenAdminMode: () -> Unit = {},
     onUpdateProfile: (String, String) -> Unit,
     onDownloadRecoveryCard: () -> Unit,
@@ -713,6 +717,60 @@ fun ProfileScreen(
                         MetricBox("WALLET", "৳${user.walletBalance.toInt()}", NeonEmerald, Modifier.weight(1f))
                         MetricBox("WON", "৳${user.totalWon.toInt()}", CyberGold, Modifier.weight(1f))
                         MetricBox("MATCHES", "${user.matchesPlayed}", EmberOrangeBright, Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = SlateSurface),
+                shape = RoundedCornerShape(20.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (notificationsEnabled) NeonEmerald.copy(alpha = 0.5f) else EmberOrange.copy(alpha = 0.55f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = if (notificationsEnabled) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff,
+                        contentDescription = null,
+                        tint = if (notificationsEnabled) NeonEmerald else EmberOrangeBright,
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (notificationsEnabled) "Notifications Enabled" else "Notifications Off",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = if (notificationsEnabled) {
+                                "Room IDs, match alerts & payout updates are active."
+                            } else {
+                                "Turn on to receive Room ID & wallet alerts."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                    Button(
+                        onClick = onConfigureNotifications,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (notificationsEnabled) SlateSurfaceElevated else EmberOrange,
+                            contentColor = TextPrimary
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.testTag("profile_notifications_button")
+                    ) {
+                        Text(if (notificationsEnabled) "Settings" else "Allow")
                     }
                 }
             }

@@ -1146,7 +1146,17 @@ private fun CreateTournamentDialog(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    listOf("BR Solo", "BR Duo", "BR Squad", "CS 4v4").forEach { item ->
+                    listOf(
+                        "BR Solo",
+                        "BR Duo",
+                        "BR Squad",
+                        "Pro League",
+                        "Survival",
+                        "CS 4v4",
+                        "Clash Squad",
+                        "Lone Wolf",
+                        "One Tap Only"
+                    ).forEach { item ->
                         FilterChip(
                             selected = mode == item,
                             onClick = { mode = item },

@@ -10,4 +10,8 @@
     <string name="tournaments_title">Tournaments</string>
     <string name="my_matches_title">My Matches</string>
     <string name="profile_title">Player Profile</string>
+    <string name="notif_channel_matches_name">Match &amp; Room Updates</string>
+    <string name="notif_channel_matches_desc">Alerts when tournament Room IDs, passwords, or new matches go live.</string>
+    <string name="notif_channel_wallet_name">Wallet &amp; Payout Alerts</string>
+    <string name="notif_channel_wallet_desc">Alerts when deposits, withdrawals, or prize credits are processed.</string>
 </resources>

@@ -1386,7 +1386,9 @@ class FlcoRepository(
         }
 
         fun defaultTeamSizeForMode(mode: String): Int = when {
-            mode.contains("Squad", ignoreCase = true) || mode.contains("4v4", ignoreCase = true) -> 4
+            mode.contains("Squad", ignoreCase = true) ||
+                mode.contains("4v4", ignoreCase = true) ||
+                mode.contains("Pro League", ignoreCase = true) -> 4
             mode.contains("Duo", ignoreCase = true) -> 2
             else -> 1
         }

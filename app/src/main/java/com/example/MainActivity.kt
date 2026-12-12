@@ -1,12 +1,16 @@
 package com.example
 
+import android.Manifest
 import android.app.Application
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -60,6 +64,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -69,6 +74,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.core.app.ActivityCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -90,12 +99,18 @@ import com.example.data.local.TournamentEntity
 import com.example.data.local.UserEntity
 import com.example.data.local.WalletTransactionEntity
 import com.example.data.repository.FlcoRepository
+import com.example.data.local.TournamentStatus
+import com.example.data.local.TransactionStatus
+import com.example.data.local.TransactionType
 import com.example.ui.FlcoViewModel
 import com.example.ui.UiNotice
 import com.example.ui.auth.attemptAutoSignIn
 import com.example.ui.auth.authStateFlow
+import com.example.ui.auth.findActivity
 import com.example.ui.auth.onGoogleSignInClicked
 import com.example.ui.auth.signOutFromGoogle
+import com.example.util.FlcoNotificationHelper
+import kotlinx.coroutines.delay
 import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.MyMatchesScreen
@@ -127,6 +142,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        FlcoNotificationHelper.ensureChannels(this)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
@@ -358,6 +374,129 @@ private fun AuthenticatedFlcoApp(
     var lastNoticeIsError by remember { mutableIntStateOf(0) }
     var showProfileAdminUnlockDialog by remember { mutableStateOf(false) }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var notificationsEnabled by remember {
+        mutableStateOf(FlcoNotificationHelper.areNotificationsEnabled(context))
+    }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                notificationsEnabled = FlcoNotificationHelper.areNotificationsEnabled(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        notificationsEnabled = FlcoNotificationHelper.areNotificationsEnabled(context)
+    }
+
+    LaunchedEffect(currentUser != null) {
+        if (currentUser != null && FlcoNotificationHelper.shouldAutoPromptPermission(context)) {
+            FlcoNotificationHelper.markPermissionPrompted(context)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    var previousTournaments by remember { mutableStateOf<Map<String, TournamentEntity>>(emptyMap()) }
+    var tournamentBaselineReady by remember { mutableStateOf(false) }
+    var previousTxStatuses by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var txBaselineReady by remember { mutableStateOf(false) }
+
+    LaunchedEffect(currentUser != null) {
+        if (currentUser != null) {
+            delay(3000)
+            if (!tournamentBaselineReady) {
+                previousTournaments = tournaments.associateBy { it.id }
+                tournamentBaselineReady = true
+            }
+            if (!txBaselineReady) {
+                previousTxStatuses = userTransactions.associateBy({ it.id }, { it.status })
+                txBaselineReady = true
+            }
+        }
+    }
+
+    LaunchedEffect(tournaments, userRegistrations, currentUser != null) {
+        if (currentUser == null) return@LaunchedEffect
+        if (!tournamentBaselineReady) {
+            if (tournaments.isNotEmpty()) {
+                previousTournaments = tournaments.associateBy { it.id }
+                tournamentBaselineReady = true
+            }
+            return@LaunchedEffect
+        }
+
+        val joinedIds = userRegistrations.map { it.tournamentId }.toSet()
+        tournaments.forEach { tournament ->
+            val prev = previousTournaments[tournament.id]
+            if (prev == null) {
+                if (tournament.status != TournamentStatus.COMPLETED) {
+                    FlcoNotificationHelper.postNotification(
+                        context = context,
+                        channelId = FlcoNotificationHelper.CHANNEL_MATCH_UPDATES,
+                        notificationId = ("new_${tournament.id}").hashCode(),
+                        title = "New Tournament: ${tournament.title}",
+                        body = "${tournament.mode} (${tournament.mapName}) • Entry ৳${tournament.entryFee.toInt()} • Prize ৳${tournament.prizePool.toInt()}"
+                    )
+                }
+            } else if (tournament.id in joinedIds) {
+                val roomUpdated = tournament.roomId.isNotBlank() &&
+                    (tournament.roomId != prev.roomId || tournament.roomPassword != prev.roomPassword)
+                if (roomUpdated) {
+                    FlcoNotificationHelper.postNotification(
+                        context = context,
+                        channelId = FlcoNotificationHelper.CHANNEL_MATCH_UPDATES,
+                        notificationId = ("room_${tournament.id}").hashCode(),
+                        title = "Room Details Live: ${tournament.title}",
+                        body = "Room ID: ${tournament.roomId} • Pass: ${tournament.roomPassword.ifBlank { "Open" }}"
+                    )
+                }
+            }
+        }
+        previousTournaments = tournaments.associateBy { it.id }
+    }
+
+    LaunchedEffect(userTransactions, currentUser != null) {
+        if (currentUser == null) return@LaunchedEffect
+        if (!txBaselineReady) {
+            if (userTransactions.isNotEmpty()) {
+                previousTxStatuses = userTransactions.associateBy({ it.id }, { it.status })
+                txBaselineReady = true
+            }
+            return@LaunchedEffect
+        }
+
+        userTransactions.forEach { tx ->
+            val prevStatus = previousTxStatuses[tx.id]
+            if (prevStatus == null) {
+                if (tx.type == TransactionType.PRIZE || tx.type == TransactionType.ADMIN_CREDIT || tx.type == TransactionType.REFUND) {
+                    FlcoNotificationHelper.postNotification(
+                        context = context,
+                        channelId = FlcoNotificationHelper.CHANNEL_WALLET_UPDATES,
+                        notificationId = ("tx_${tx.id}").hashCode(),
+                        title = "Wallet Credited: +৳${tx.amount.toInt()}",
+                        body = tx.note.ifBlank { "${tx.type} added to your FLCO Wallet." }
+                    )
+                }
+            } else if (prevStatus == TransactionStatus.PENDING && prevStatus != tx.status) {
+                FlcoNotificationHelper.postNotification(
+                    context = context,
+                    channelId = FlcoNotificationHelper.CHANNEL_WALLET_UPDATES,
+                    notificationId = ("tx_${tx.id}").hashCode(),
+                    title = "${tx.type} ${tx.status}",
+                    body = "৳${tx.amount.toInt()} via ${tx.method} has been ${tx.status.lowercase()}."
+                )
+            }
+        }
+        previousTxStatuses = userTransactions.associateBy({ it.id }, { it.status })
+    }
+
     LaunchedEffect(uid) {
         viewModel.ensurePlayerProfile(firebaseUser)
     }
@@ -421,10 +560,32 @@ private fun AuthenticatedFlcoApp(
                 UserMainShell(
                     user = user,
                     isAdminCandidate = isCurrentUserAdmin,
+                    notificationsEnabled = notificationsEnabled,
                     tournaments = tournaments,
                     userRegistrations = userRegistrations,
                     userTransactions = userTransactions,
                     paymentNumbers = paymentNumbers,
+                    onConfigureNotifications = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            !FlcoNotificationHelper.hasRuntimePermission(context)
+                        ) {
+                            val activity = context.findActivity()
+                            val shouldShowRationale = activity != null &&
+                                ActivityCompat.shouldShowRequestPermissionRationale(
+                                    activity,
+                                    Manifest.permission.POST_NOTIFICATIONS
+                                )
+                            val alreadyPrompted = !FlcoNotificationHelper.shouldAutoPromptPermission(context)
+                            if (!alreadyPrompted || shouldShowRationale) {
+                                FlcoNotificationHelper.markPermissionPrompted(context)
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                FlcoNotificationHelper.openAppNotificationSettings(context)
+                            }
+                        } else {
+                            FlcoNotificationHelper.openAppNotificationSettings(context)
+                        }
+                    },
                     onJoinTournament = viewModel::joinTournament,
                     onRequestDeposit = viewModel::requestDeposit,
                     onRequestWithdraw = viewModel::requestWithdraw,
@@ -615,10 +776,12 @@ private fun ProfileAdminUnlockDialog(
 private fun UserMainShell(
     user: UserEntity,
     isAdminCandidate: Boolean,
+    notificationsEnabled: Boolean,
     tournaments: List<TournamentEntity>,
     userRegistrations: List<RegistrationEntity>,
     userTransactions: List<WalletTransactionEntity>,
     paymentNumbers: PaymentNumbers,
+    onConfigureNotifications: () -> Unit,
     onJoinTournament: (String, String, String, Int, List<String>) -> Unit,
     onRequestDeposit: (String, String, String, String) -> Unit,
     onRequestWithdraw: (String, String, String) -> Unit,
@@ -731,6 +894,8 @@ private fun UserMainShell(
                 else -> ProfileScreen(
                     user = user,
                     isAdminCandidate = isAdminCandidate,
+                    notificationsEnabled = notificationsEnabled,
+                    onConfigureNotifications = onConfigureNotifications,
                     onOpenAdminMode = onOpenAdminMode,
                     onUpdateProfile = onUpdateProfile,
                     onDownloadRecoveryCard = onDownloadRecoveryCard,
